@@ -6,6 +6,7 @@ import (
 	"JuneBlog/internal/db"
 	"JuneBlog/internal/db/module"
 	"JuneBlog/internal/db/opt"
+	"JuneBlog/internal/memcache"
 	"JuneBlog/internal/message"
 	"JuneBlog/internal/sitemap"
 	"JuneBlog/internal/utils"
@@ -19,6 +20,13 @@ import (
 func ArticleListReq(ctx context.Context, page, pageSize int, _ message.None) (resp *message.ArticleListResp, err error) {
 	ginCtx := ginx.GinCtx(ctx)
 	tag := int32(ginx.QueryDefaultInt(ginCtx, "tag", 0))
+	return GetArticleListByParams(ctx, page, pageSize, tag)
+}
+
+func GetArticleListByParams(ctx context.Context, page, pageSize int, tag int32) (resp *message.ArticleListResp, err error) {
+	if cached, ok := memcache.GetArticleList(page, pageSize, tag); ok {
+		return cached, nil
+	}
 	countOpt := []opt.Opt{}
 	opts := []opt.Opt{
 		opt.WithPage(int64(page)),
@@ -46,6 +54,7 @@ func ArticleListReq(ctx context.Context, page, pageSize int, _ message.None) (re
 		Articles:   articles,
 		TotalSize:  total,
 	}
+	memcache.SetArticleList(page, pageSize, tag, resp)
 	return resp, nil
 }
 
@@ -94,6 +103,7 @@ func NewArtifactReq(ctx context.Context, req message.NewArticleReq) (resp *messa
 		logger.Error("Article: NewArticle fail", "err", err)
 		return nil, err
 	}
+	memcache.InvalidateArticles()
 	if err := sitemap.Generate(ctx); err != nil {
 		logger.Error("Article: generate sitemap after create failed", "err", err)
 	}
@@ -101,6 +111,9 @@ func NewArtifactReq(ctx context.Context, req message.NewArticleReq) (resp *messa
 }
 
 func ArticleDetailReq(ctx context.Context, id int, _ message.None) (resp *message.ArticleDetailResp, err error) {
+	if cached, ok := memcache.GetArticleDetail(id); ok {
+		return cached, nil
+	}
 	article, err := db.Db().FindOneArticleDetail(ctx, int64(id))
 	if err != nil {
 		logger.Error("Article: FindOneArticle fail", "err", err)
@@ -114,6 +127,7 @@ func ArticleDetailReq(ctx context.Context, id int, _ message.None) (resp *messag
 		Text:       article.Text,
 		Tags:       utils.SliceConversion[int64, int32](article.Header.TagIds),
 	}
+	memcache.SetArticleDetail(id, resp)
 	return resp, nil
 }
 
@@ -141,6 +155,7 @@ func ArticleUpdateReq(
 		logger.Error("Article: UpdateArticle fail", "err", err)
 		return nil, err
 	}
+	memcache.InvalidateArticles()
 	if err := sitemap.Generate(ctx); err != nil {
 		logger.Error("Article: generate sitemap after update failed", "err", err)
 	}
@@ -155,6 +170,7 @@ func ArticleDeleteReq(
 		logger.Error("Article: DeleteArticle fail", "err", err, "id", id)
 		return nil, err
 	}
+	memcache.InvalidateArticles()
 	if err := sitemap.Generate(ctx); err != nil {
 		logger.Error("Article: generate sitemap after delete failed", "err", err)
 	}

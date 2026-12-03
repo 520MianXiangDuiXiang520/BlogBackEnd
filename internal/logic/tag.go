@@ -3,12 +3,16 @@ package logic
 import (
 	"JuneBlog/internal/db"
 	"JuneBlog/internal/db/module"
+	"JuneBlog/internal/memcache"
 	"JuneBlog/internal/message"
 	"JuneBlog/patch/logger"
 	"context"
 )
 
 func TagListReq(ctx context.Context, req message.None) (resp *message.TagListResp, err error) {
+	if cached, ok := memcache.GetTagList(); ok {
+		return cached, nil
+	}
 	tags, err := db.Db().GetTags(ctx)
 	if err != nil {
 		logger.Error("Tag: TagList fail", "err", err)
@@ -24,6 +28,7 @@ func TagListReq(ctx context.Context, req message.None) (resp *message.TagListRes
 			Name: tag.Name,
 		})
 	}
+	memcache.SetTagList(resp)
 	return resp, nil
 }
 
@@ -34,6 +39,7 @@ func NewTagReq(ctx context.Context, req message.Tag) (resp *message.RespHeader, 
 		logger.Error("Tag: NewTag fail", "err", err, "id", req.Id)
 		return nil, err
 	}
+	memcache.InvalidateTags()
 	return &message.RespOK, nil
 }
 
@@ -45,5 +51,6 @@ func TagDeleteReq(
 		logger.Error("Tag: DeleteTag fail", "err", err, "id", id)
 		return nil, err
 	}
+	memcache.InvalidateTags()
 	return &message.RespOK, nil
 }
